@@ -87,6 +87,27 @@ uspoređuju metode balansiranja, a ne klasifikatori.
 **Ograničenje:** `rus` + `gb` na skupovima `ant-1.3` i `ar4` (po 20 neispravnih modula) ne može ništa
 naučiti. Nakon poduzorkovanja ostaju 32 modula, a list stabla mora ih imati barem 20, pa je MCC 0.
 
+## Vrednovanje
+
+Koristi se stratificirana 5-struka unakrsna validacija ponovljena 10 puta (`sdp/evaluate.py`), dakle
+50 preklopa po skupu i konfiguraciji. Na istom skupu sve konfiguracije koriste iste podjele, pa su
+usporedbe uparene.
+
+Glavna je metrika MCC, uz PR-AUC (*average precision*), ROC-AUC, odziv, preciznost i F1. Pozitivna je
+klasa neispravan modul. Ako model nijedan modul ne proglasi neispravnim, MCC, preciznost i F1 su 0.
+
+Rezultati su u dugom formatu, jedan redak po preklopu: `dataset`, `corpus`, `config`, `method`,
+`classifier` (`-` kod ansambala), `repeat` (0–9), `fold` (0–4), metrike i `fit_seconds` (trajanje treniranja).
+
+**Nastavak prekinutog izvođenja.** Nakon svakog preklopa rezultat se sprema u `results/partial/`, a
+gotovi se preklopi pri ponovnom pokretanju preskaču. Kad se promijene podaci, seed ili hiperparametri,
+stari se rezultati ne koriste. Promjena samog koda metoda ne prepoznaje se, pa tada `results/partial/`
+treba obrisati.
+
+**Ponovljivost.** Isti seed na istom računalu daje iste brojeve, bez obzira na broj jezgri. Na drugom
+procesoru moguća su mala odstupanja, najprije kod metoda sa SMOTE-om: kad su dva susjeda jednako
+udaljena, o zaokruživanju ovisi koji će biti odabran.
+
 ## Struktura
 
 ```
@@ -114,7 +135,7 @@ Preuzimanje i priprema podataka (traje nekoliko sekundi):
 python -m sdp data
 ```
 
-Testovi, među ostalim i provjera da balansiranje nikad ne vidi testni preklop (oko pola minute):
+Testovi, među ostalim i provjera da balansiranje nikad ne vidi testni preklop (oko minutu):
 
 ```bash
 pytest -q
