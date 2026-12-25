@@ -31,6 +31,20 @@ methods:                                # 10 opcija iz E1
   - balanced_rf                         # model sam po sebi, ne kombinira se s klasifikatorima
   - easy_ensemble                       # model sam po sebi, ne kombinira se s klasifikatorima
 
+# Hiperparametri su isti za sve metode balansiranja i ne ugađaju se: uspoređuju se metode
+# balansiranja, a ne klasifikatori. Što ovdje nije navedeno, ostaje na zadanim vrijednostima
+# biblioteka (npr. SMOTE k = 5, stabla u RF bez ograničenja dubine).
+models:
+  lr: {max_iter: 1000}                  # zadano je 100, a MC1 nakon naduzorkovanja treba do 120
+  rf: {n_estimators: 100}
+  gb: {max_iter: 100, early_stopping: false}  # "auto" bi na prop-1 metodama s naduzorkovanjem oduzeo 10 % treninga
+  balanced_rf: {n_estimators: 100}      # jednako stabala kao rf
+  easy_ensemble: {n_estimators: 10}     # 10 uravnoteženih podskupova, na svakom AdaBoost s 50 rundi
+
+threshold:                              # pomak praga, bira se unutarnjom CV samo na trening dijelu
+  scoring: matthews_corrcoef
+  inner_splits: 5
+
 metrics: [mcc, pr_auc, roc_auc, recall, precision, f1]
 
 e2:

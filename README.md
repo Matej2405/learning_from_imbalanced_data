@@ -59,6 +59,34 @@ je 4,37, udio neispravnih ide od 2,3 % (MC1) do 49 % (xalan-2.5).
 
 Potpuna tablica: [`results/datasets.csv`](results/datasets.csv).
 
+## Metode
+
+Uspoređuje se 26 konfiguracija: 8 metoda × 3 klasifikatora (logistička regresija `lr`, random forest
+`rf`, gradient boosting `gb`) i 2 ansambla koja su modeli sama po sebi. Kod je u `sdp/methods.py`.
+
+| Oznaka | Metoda | Što radi |
+| --- | --- | --- |
+| `none` | bez balansiranja | polazna točka za usporedbu |
+| `ros` | nasumično naduzorkovanje | ponavlja neispravne module do omjera 1 : 1 |
+| `rus` | nasumično poduzorkovanje | odbacuje ispravne module do omjera 1 : 1 |
+| `smote` | SMOTE | stvara umjetne neispravne module između postojećih i njihovih susjeda |
+| `borderline_smote` | Borderline-SMOTE | kao SMOTE, ali samo oko modula uz granicu klasa |
+| `smote_tomek` | SMOTE + Tomekovi parovi | nakon SMOTE-a uklanja parove najbližih susjeda iz različitih klasa |
+| `class_weight` | težine klasa | pogreška na rjeđoj klasi više košta, podaci se ne mijenjaju |
+| `threshold` | pomak praga | umjesto 0,5 uzima prag s najvećim MCC-om |
+| `balanced_rf` | Balanced Random Forest | svako stablo uči iz uravnoteženog poduzorka |
+| `easy_ensemble` | EasyEnsemble | AdaBoost na 10 uravnoteženih poduzoraka |
+
+Svaka konfiguracija je jedan cjevovod: imputacija medijanom → standardizacija → balansiranje →
+klasifikator. Cijeli se trenira samo na trening dijelu preklopa, a testni preklop zadržava izvorni
+omjer klasa. Prag se bira unutarnjom 5-strukom CV, također samo na trening dijelu.
+
+Hiperparametri su u `configs/experiment.yaml`, isti su za sve metode i ne ugađaju se, jer se
+uspoređuju metode balansiranja, a ne klasifikatori.
+
+**Ograničenje:** `rus` + `gb` na skupovima `ant-1.3` i `ar4` (po 20 neispravnih modula) ne može ništa
+naučiti. Nakon poduzorkovanja ostaju 32 modula, a list stabla mora ih imati barem 20, pa je MCC 0.
+
 ## Struktura
 
 ```
@@ -84,6 +112,12 @@ Preuzimanje i priprema podataka (traje nekoliko sekundi):
 
 ```bash
 python -m sdp data
+```
+
+Testovi, među ostalim i provjera da balansiranje nikad ne vidi testni preklop (oko pola minute):
+
+```bash
+pytest -q
 ```
 
 Upute za pokretanje eksperimenata i ponavljanje rezultata dodaju se kako se implementacija razvija.
