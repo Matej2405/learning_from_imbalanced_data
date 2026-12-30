@@ -108,6 +108,20 @@ treba obrisati.
 procesoru moguća su mala odstupanja, najprije kod metoda sa SMOTE-om: kad su dva susjeda jednako
 udaljena, o zaokruživanju ovisi koji će biti odabran.
 
+## Eksperiment E1
+
+E1 odgovara na RQ1: svih 26 konfiguracija vrednuje se na svih 50 skupova (`sdp/experiments.py`).
+
+| Datoteka | Sadržaj |
+| --- | --- |
+| [`results/e1_folds.csv`](results/e1_folds.csv) | svi preklopi: 50 skupova × 26 konfiguracija × 50 preklopa = 65 000 redaka |
+| [`results/e1_summary.csv`](results/e1_summary.csv) | srednja vrijednost (`_mean`) i standardna devijacija (`_std`) po skupu i konfiguraciji, 1300 redaka |
+
+**Trajanje i hardver.** Izračun je trajao 23 minute na laptopu s procesorom Apple M1 Pro (10 jezgri,
+32 GB RAM-a, macOS 27.0, Python 3.14). Zbrojeno treniranje traje oko 3,5 sata jedne jezgre, pa na
+računalu s 4 jezgre slične brzine treba računati na oko sat vremena. `fit_seconds` je izmjeren dok su
+radile sve jezgre, pa služi samo za grubu usporedbu metoda.
+
 ## Struktura
 
 ```
@@ -141,7 +155,20 @@ Testovi, među ostalim i provjera da balansiranje nikad ne vidi testni preklop (
 pytest -q
 ```
 
-Upute za pokretanje eksperimenata i ponavljanje rezultata dodaju se kako se implementacija razvija.
+Eksperiment E1 (23 minute na 10 jezgri):
+
+```bash
+python -m sdp e1
+```
+
+Za brzu provjeru na malom uzorku mogu se zadati skupovi i broj ponavljanja. Rezultati u `results/e1_*.csv`
+tada se ne mijenjaju:
+
+```bash
+python -m sdp e1 --datasets JM1,kc2 --n-repeats 1
+```
+
+Upute za E2, statistiku i grafove dodaju se kako se implementacija razvija.
 
 ## Licenca
 
