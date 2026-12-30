@@ -122,6 +122,35 @@ E1 odgovara na RQ1: svih 26 konfiguracija vrednuje se na svih 50 skupova (`sdp/e
 računalu s 4 jezgre slične brzine treba računati na oko sat vremena. `fit_seconds` je izmjeren dok su
 radile sve jezgre, pa služi samo za grubu usporedbu metoda.
 
+## Eksperiment E2
+
+E2 odgovara na RQ2: metode se uspoređuju na istim skupovima uz pet zadanih razina IR-a. Koriste se `JM1`,
+`PC5`, `prop-4` i `prop-5`, koji imaju dovoljno neispravnih modula za sve razine. Iz svakog se nasumično
+uzima 800 ispravnih i 800 / IR neispravnih modula:
+
+| IR | 2 | 5 | 10 | 20 | 40 |
+| --- | --- | --- | --- | --- | --- |
+| neispravnih modula | 400 | 160 | 80 | 40 | 20 |
+
+To se ponavlja s 5 seedova, pa je poduzoraka ukupno 100. Na svakom se vrednuje random forest sa svih
+8 metoda te Balanced Random Forest i EasyEnsemble, 5-strukom CV ponovljenom 2 puta. Poduzorkovanje samo
+određuje skup i radi se prije CV-a, a balansiranje i dalje samo na trening dijelu preklopa.
+
+Uz isti seed ispravni su moduli isti za svaki IR, a neispravni za veći IR podskup su onih za manji. Zato
+razlika između dva IR-a nije posljedica drukčijeg izbora modula.
+
+| Datoteka | Sadržaj |
+| --- | --- |
+| [`results/e2_folds.csv`](results/e2_folds.csv) | svi preklopi: 100 poduzoraka × 10 konfiguracija × 10 preklopa = 10 000 redaka; uz stupce iz E1 još `ir` i `sample_seed` (0–4) |
+| [`results/e2_summary.csv`](results/e2_summary.csv) | srednja vrijednost i standardna devijacija po poduzorku i konfiguraciji, 1000 redaka |
+
+**Ograničenja.** S IR-om ne raste samo neravnoteža, nego pada i broj neispravnih modula (s 400 na 20), pa E2
+ne može razdvojiti ta dva učinka. Poduzorci istog skupa usto se preklapaju, najviše uz IR 2: u `prop-4` svaki
+uzima 400 od 419 neispravnih modula. Pet seedova zato nije isto što i pet nezavisnih skupova.
+
+**Trajanje.** Izračun je trajao 5 minuta na istom laptopu kao E1. Zbrojeno treniranje traje oko 45 minuta
+jedne jezgre, pa na računalu s 4 jezgre slične brzine treba računati na dvanaestak minuta.
+
 ## Struktura
 
 ```
@@ -161,14 +190,21 @@ Eksperiment E1 (23 minute na 10 jezgri):
 python -m sdp e1
 ```
 
-Za brzu provjeru na malom uzorku mogu se zadati skupovi i broj ponavljanja. Rezultati u `results/e1_*.csv`
-tada se ne mijenjaju:
+Eksperiment E2 (5 minuta na 10 jezgri):
+
+```bash
+python -m sdp e2
+```
+
+Za brzu provjeru na malom uzorku mogu se zadati skupovi i broj ponavljanja. Rezultati u `results/e1_*.csv` i
+`results/e2_*.csv` tada se ne mijenjaju:
 
 ```bash
 python -m sdp e1 --datasets JM1,kc2 --n-repeats 1
+python -m sdp e2 --datasets prop-4 --n-repeats 1
 ```
 
-Upute za E2, statistiku i grafove dodaju se kako se implementacija razvija.
+Upute za statistiku i grafove dodaju se kako se implementacija razvija.
 
 ## Licenca
 
