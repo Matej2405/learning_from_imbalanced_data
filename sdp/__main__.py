@@ -19,32 +19,55 @@ def cmd_data(args):
 
 
 def cmd_e1(args):
-    from .config import DATA_PROCESSED
     from .experiments import run_e1
+
+    def show(summary):
+        means = summary.groupby("config")[["mcc_mean", "pr_auc_mean"]].mean()
+        print("\nProsjek po skupovima:")
+        print(means.sort_values("mcc_mean", ascending=False).to_string(float_format="{:.2f}".format))
+
+    return run_experiment(run_e1, show, args)
+
+
+def cmd_e2(args):
+    from .experiments import run_e2
+
+    def show(summary):
+        for column, metric in [("mcc_mean", "MCC"), ("pr_auc_mean", "PR-AUC")]:
+            means = summary.pivot_table(index="config", columns="ir", values=column, sort=False)
+            print(f"\n{metric} po IR-u, prosjek po skupovima i seedovima:")
+            print(means.to_string(float_format="{:z.2f}".format))      # z: nula bez predznaka
+
+    return run_experiment(run_e2, show, args)
+
+
+def run_experiment(run, show, args):
+    """Zajednički dio naredbi ``e1`` i ``e2``; ``show`` ispisuje sažetak koji ``run`` vrati."""
+    from .config import DATA_PROCESSED
 
     if not DATA_PROCESSED.exists():
         print("Podaci nisu pripremljeni. Prvo pokreni: python -m sdp data", file=sys.stderr)
         return 1
     start = time.perf_counter()
-    summary = run_e1(datasets=args.datasets, n_repeats=args.n_repeats, n_jobs=args.n_jobs)
-    minutes = (time.perf_counter() - start) / 60
-
-    means = summary.groupby("config")[["mcc_mean", "pr_auc_mean"]].mean().sort_values("mcc_mean", ascending=False)
-    print("\nProsjek po skupovima:")
-    print(means.to_string(float_format="{:.2f}".format))
-    print(f"\nTrajanje: {minutes:.1f} min")
+    show(run(datasets=args.datasets, n_repeats=args.n_repeats, n_jobs=args.n_jobs))
+    print(f"\nTrajanje: {(time.perf_counter() - start) / 60:.1f} min")
     return 0
 
 
-def dataset_names(text):
-    """Vrijednost opcije ``--datasets``; tipfeler se javlja odmah, a ne tek kad datoteka nedostaje."""
-    from .data import selected_datasets
+def dataset_names(command):
+    """Tip opcije ``--datasets``: tipfeler se javlja odmah, a ne tek kad datoteka nedostaje."""
+    def parse(text):
+        from .config import load_config
+        from .data import selected_datasets
 
-    names = [name.strip() for name in text.split(",")]
-    unknown = [name for name in names if name not in selected_datasets()]
-    if unknown:
-        raise argparse.ArgumentTypeError(f"nisu među odabranim skupovima: {', '.join(unknown)}")
-    return names
+        planned = selected_datasets() if command == "e1" else load_config()["e2"]["datasets"]
+        names = [name.strip() for name in text.split(",")]
+        unknown = [name for name in names if name not in planned]
+        if unknown:
+            raise argparse.ArgumentTypeError(f"nisu u planu za {command.upper()}: {', '.join(unknown)}")
+        return names
+
+    return parse
 
 
 def main(argv=None):
@@ -54,13 +77,19 @@ def main(argv=None):
     )
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("data", help="preuzmi i pripremi skupove podataka").set_defaults(func=cmd_data)
-    e1 = sub.add_parser("e1", help="pokreni eksperiment E1 (usporedba metoda)")
-    e1.add_argument("--datasets", type=dataset_names, metavar="A,B", help="brza provjera: samo ovi skupovi")
-    e1.add_argument("--n-repeats", type=int, metavar="N", help="brza provjera: samo prvih N ponavljanja CV-a")
-    e1.add_argument("--n-jobs", type=int, default=-1, metavar="N", help="broj procesa (zadano: sve jezgre)")
-    e1.set_defaults(func=cmd_e1)
+    for name, func, help_text in [
+        ("e1", cmd_e1, "pokreni eksperiment E1 (usporedba metoda)"),
+        ("e2", cmd_e2, "pokreni eksperiment E2 (kontrolirani IR)"),
+    ]:
+        experiment = sub.add_parser(name, help=help_text)
+        experiment.add_argument("--datasets", type=dataset_names(name), metavar="A,B",
+                                help="brza provjera: samo ovi skupovi")
+        experiment.add_argument("--n-repeats", type=int, metavar="N",
+                                help="brza provjera: samo prvih N ponavljanja CV-a")
+        experiment.add_argument("--n-jobs", type=int, default=-1, metavar="N",
+                                help="broj procesa (zadano: sve jezgre)")
+        experiment.set_defaults(func=func)
     for name, help_text in [
-        ("e2", "pokreni eksperiment E2 (kontrolirani IR)"),
         ("stats", "Friedmanov i Nemenyijev test"),
         ("plots", "grafovi za poster"),
         ("all", "cijeli postupak od podataka do grafova"),

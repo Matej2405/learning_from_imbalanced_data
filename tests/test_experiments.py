@@ -1,6 +1,6 @@
-"""Provjere eksperimenta E1: svi parovi skup × konfiguracija, paralelno izvođenje, brza provjera i sažetak."""
+"""Provjere eksperimenata E1 i E2: poduzorci, puno izvođenje, brza provjera, nastavak i sažetak."""
 
-from itertools import product
+from itertools import pairwise, product
 
 import numpy as np
 import pandas as pd
@@ -8,15 +8,22 @@ import pytest
 from sklearn.datasets import make_classification
 
 from sdp.config import load_config
-from sdp.data import load_processed
+from sdp.data import Dataset, load_processed
 from sdp.evaluate import evaluate
-from sdp.experiments import run_e1, summarize
+from sdp.experiments import run_e1, run_e2, subsample, summarize
 from sdp.methods import Configuration, build_model
 
+CFG = load_config()
 # Umanjeni plan da testovi traju sekunde: 3 konfiguracije × 2 ponavljanja × 5 preklopa.
-SMALL = {**load_config(), "methods": ["none", "smote", "balanced_rf"], "classifiers": ["lr"],
+SMALL = {**CFG, "methods": ["none", "smote", "balanced_rf"], "classifiers": ["lr"],
          "cv": {"n_splits": 5, "n_repeats": 2}}
 CONFIGS = [Configuration("none", "lr"), Configuration("smote", "lr"), Configuration("balanced_rf")]
+# E2 s istim konfiguracijama na 2 skupa × 2 razine IR-a × 2 seeda = 8 poduzoraka. Klasifikator i CV za E1
+# namjerno su drugi, da se vidi uzima li E2 svoje.
+SMALL_E2 = {**SMALL, "classifiers": ["gb"], "cv": {"n_splits": 4, "n_repeats": 3},
+            "models": {**CFG["models"], "balanced_rf": {"n_estimators": 10}},
+            "e2": {"datasets": ["veliki", "neodabran"], "n_clean": 40, "ir_levels": [2, 4], "n_seeds": 2,
+                   "classifier": "lr", "cv": {"n_splits": 5, "n_repeats": 2}}}
 
 
 @pytest.fixture
@@ -25,7 +32,7 @@ def workspace(tmp_path):
     data_dir, results_dir = tmp_path / "processed", tmp_path / "results"
     data_dir.mkdir()
     results_dir.mkdir()
-    sizes = {"mali": 80, "veliki": 160, "neodabran": 80}
+    sizes = {"mali": 80, "veliki": 160, "neodabran": 160}
     for seed, (name, n) in enumerate(sizes.items()):
         X, y = make_classification(n_samples=n, n_features=5, weights=[0.8], class_sep=0.7, random_state=seed)
         pd.DataFrame(X, columns=list("abcde")).assign(defective=y).to_csv(data_dir / f"{name}.csv", index=False)
@@ -34,8 +41,8 @@ def workspace(tmp_path):
     return {"data_dir": data_dir, "results_dir": results_dir}
 
 
-def read_folds(workspace):
-    return pd.read_csv(workspace["results_dir"] / "e1_folds.csv", float_precision="round_trip")
+def read_folds(workspace, experiment="e1"):
+    return pd.read_csv(workspace["results_dir"] / f"{experiment}_folds.csv", float_precision="round_trip")
 
 
 # ---------------------------------------------------------------- puno izvođenje
@@ -57,17 +64,28 @@ def test_parallel_run_gives_the_same_numbers_as_each_configuration_alone(workspa
 
 
 # ---------------------------------------------------------------- brza provjera i nastavak
-@pytest.mark.parametrize("quick", [{"datasets": ["mali"]}, {"n_repeats": 1}], ids=["skupovi", "ponavljanja"])
-def test_quick_check_does_not_overwrite_the_full_results(quick, workspace):
-    files = [workspace["results_dir"] / name for name in ("e1_folds.csv", "e1_summary.csv")]
+@pytest.mark.parametrize("quick", [{"datasets": ["veliki"]}, {"n_repeats": 1}], ids=["skupovi", "ponavljanja"])
+@pytest.mark.parametrize("run, cfg", [(run_e1, SMALL), (run_e2, SMALL_E2)], ids=["e1", "e2"])
+def test_quick_check_does_not_overwrite_the_full_results(run, cfg, quick, workspace):
+    files = [workspace["results_dir"] / f"{name}.csv" for name in ("e1_folds", "e1_summary", "e2_folds", "e2_summary")]
     for file in files:
         file.write_text("rezultati punog izvođenja")
 
-    run_e1(SMALL, n_jobs=1, **quick, **workspace)
-    assert [file.read_text() for file in files] == ["rezultati punog izvođenja"] * 2
+    run(cfg, n_jobs=1, **quick, **workspace)
+    assert [file.read_text() for file in files] == ["rezultati punog izvođenja"] * 4
 
 
-def test_full_run_trains_only_what_the_quick_check_did_not(workspace, monkeypatch):
+@pytest.mark.parametrize("run, cfg", [(run_e1, SMALL), (run_e2, SMALL_E2)], ids=["e1", "e2"])
+def test_zero_repeats_is_an_error_and_not_a_full_run(run, cfg, workspace):
+    with pytest.raises(ValueError):
+        run(cfg, n_repeats=0, n_jobs=1, **workspace)
+
+
+@pytest.mark.parametrize("run, cfg, name, n_quick, n_full", [
+    (run_e1, SMALL, "e1", 1, 2),                           # broj skupova u brzoj provjeri i u punom izvođenju
+    (run_e2, SMALL_E2, "e2", 4, 8),                        # broj poduzoraka
+], ids=["e1", "e2"])
+def test_full_run_trains_only_what_the_quick_check_did_not(run, cfg, name, n_quick, n_full, workspace, monkeypatch):
     trained = []
 
     def counting_build(config, cfg):
@@ -76,12 +94,12 @@ def test_full_run_trains_only_what_the_quick_check_did_not(workspace, monkeypatc
 
     monkeypatch.setattr("sdp.evaluate.build_model", counting_build)      # n_jobs=1: sve se izvodi u ovom procesu
 
-    run_e1(SMALL, datasets=["mali"], n_repeats=1, n_jobs=1, **workspace)
-    assert len(trained) == 3 * 5                           # 3 konfiguracije × 5 preklopa na jednom skupu
+    run(cfg, datasets=["veliki"], n_repeats=1, n_jobs=1, **workspace)
+    assert len(trained) == n_quick * 3 * 5                 # 3 konfiguracije × 5 preklopa
 
-    run_e1(SMALL, n_jobs=1, **workspace)
-    assert len(trained) == 2 * 3 * 10                      # ukupno koliko i jedno puno izvođenje
-    assert len(read_folds(workspace)) == 2 * 3 * 10
+    run(cfg, n_jobs=1, **workspace)
+    assert len(trained) == n_full * 3 * 10                 # ukupno koliko i jedno puno izvođenje
+    assert len(read_folds(workspace, name)) == n_full * 3 * 10
 
 
 # ---------------------------------------------------------------- sažetak
@@ -115,3 +133,82 @@ def test_full_run_writes_the_summary_it_returns(workspace):
     row = written.set_index(["dataset", "config"]).loc[("veliki", "smote+lr")]
     assert len(written) == 2 * 3
     assert row["pr_auc_mean"] == pytest.approx(sum(smote_on_veliki["pr_auc"]) / 10)
+
+
+# ---------------------------------------------------------------- E2: poduzorci s kontroliranim IR-om
+@pytest.fixture
+def pool():
+    """2000 ispravnih i 500 neispravnih modula; po stupcu ``id`` vidi se koji su odabrani."""
+    y = np.random.default_rng(0).permutation([0] * 2000 + [1] * 500)
+    return Dataset("skup", "test", pd.DataFrame({"id": np.arange(2500)}), y)
+
+
+def chosen(sample, label):
+    return set(sample.X["id"][sample.y == label])
+
+
+@pytest.mark.parametrize("ir, n_defective", [(2, 400), (5, 160), (10, 80), (20, 40), (40, 20)])
+def test_subsample_has_the_class_counts_from_the_plan(ir, n_defective, pool):
+    sample = subsample(pool, ir, 0, CFG)
+
+    assert np.bincount(sample.y).tolist() == [800, n_defective]
+    assert sample.X["id"].is_unique                        # poduzorkovanje, a ne ponavljanje modula
+    assert sample.y.tolist() == pool.y[sample.X["id"]].tolist()      # oznaka ostaje uz svoj modul
+
+
+def test_only_the_number_of_defects_changes_between_ir_levels(pool):
+    """Inače bi razlika između dva IR-a dijelom bila posljedica drukčijeg izbora modula."""
+    samples = [subsample(pool, ir, 0, CFG) for ir in (2, 5, 10, 20, 40)]
+    assert all(chosen(sample, 0) == chosen(samples[0], 0) for sample in samples)
+    assert all(chosen(more, 1) > chosen(fewer, 1) for more, fewer in pairwise(samples))
+
+
+@pytest.mark.parametrize("label", [0, 1], ids=["ispravni", "neispravni"])
+def test_every_seed_draws_its_own_modules(label, pool):
+    draws = [chosen(subsample(pool, 10, seed, CFG), label) for seed in range(5)]
+    assert all(a != b for i, a in enumerate(draws) for b in draws[:i])
+
+    assert chosen(subsample(pool, 10, 0, CFG), label) == draws[0]
+    assert chosen(subsample(pool, 10, 0, {**CFG, "seed": 7}), label) != draws[0]   # glavni seed vrijedi i ovdje
+
+
+@pytest.mark.parametrize("n_clean, n_defective", [(799, 500), (2000, 399)], ids=["ispravnih", "neispravnih"])
+def test_too_few_modules_is_an_error_and_not_a_smaller_sample(n_clean, n_defective):
+    y = np.array([0] * n_clean + [1] * n_defective)
+    with pytest.raises(ValueError, match="skup"):
+        subsample(Dataset("skup", "test", pd.DataFrame({"id": np.arange(len(y))}), y), 2, 0, CFG)
+
+
+# ---------------------------------------------------------------- E2: izvođenje
+def test_e2_runs_every_method_on_every_subsample(workspace):
+    run_e2(SMALL_E2, **workspace)
+
+    rows = read_folds(workspace, "e2")[["dataset", "ir", "sample_seed", "config", "repeat", "fold"]]
+    assert list(rows.itertuples(index=False, name=None)) == list(product(
+        ["veliki", "neodabran"], [2, 4], range(2), ["none+lr", "smote+lr", "balanced_rf"], range(2), range(5)))
+
+
+def test_e2_results_stay_with_their_subsample(workspace):
+    """Poduzorci istog skupa imaju isto ime, pa se njihovi rezultati ne smiju zamijeniti ni prepisati."""
+    run_e2(SMALL_E2, n_jobs=2, **workspace)
+
+    cfg = {**SMALL_E2, "cv": SMALL_E2["e2"]["cv"]}
+    for (name, ir, seed), rows in read_folds(workspace, "e2").groupby(["dataset", "ir", "sample_seed"]):
+        sample = subsample(load_processed(name, workspace["data_dir"]), ir, seed, cfg)
+        alone = pd.concat([evaluate(sample, config, cfg) for config in CONFIGS], ignore_index=True)
+        pd.testing.assert_frame_equal(rows.reset_index(drop=True).drop(columns="fit_seconds"),
+                                      alone.drop(columns="fit_seconds"), check_exact=True)
+
+
+def test_e2_summary_keeps_subsamples_apart(workspace):
+    """Hipoteza H2 uspoređuje metode po paru (skup, seed), pa se seedovi ovdje još ne smiju uprosječiti."""
+    returned = run_e2(SMALL_E2, n_jobs=1, **workspace)
+
+    written = pd.read_csv(workspace["results_dir"] / "e2_summary.csv", float_precision="round_trip")
+    pd.testing.assert_frame_equal(written, returned, check_exact=True)
+    assert list(written.columns[:7]) == ["dataset", "corpus", "ir", "sample_seed", "config", "method", "classifier"]
+    assert len(written) == 8 * 3
+
+    folds = read_folds(workspace, "e2").set_index(["dataset", "ir", "sample_seed", "config"]).sort_index()
+    row = written.set_index(["dataset", "ir", "sample_seed", "config"]).loc[("neodabran", 4, 1, "smote+lr")]
+    assert row["mcc_mean"] == pytest.approx(folds.loc[("neodabran", 4, 1, "smote+lr"), "mcc"].sum() / 10)

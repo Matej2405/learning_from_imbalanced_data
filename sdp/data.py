@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 import urllib.request
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -45,6 +45,7 @@ class Dataset:
     corpus: str
     X: pd.DataFrame
     y: np.ndarray
+    labels: dict[str, int] = field(default_factory=dict)   # dodatni stupci u rezultatima (E2: ir, sample_seed)
 
     @property
     def n_modules(self) -> int:

@@ -60,7 +60,7 @@ def evaluate(dataset: Dataset, config: Configuration, cfg: dict | None = None, p
         for repeat, fold, train, test in folds(dataset.y, cfg):
             if (repeat, fold) not in done:
                 done[repeat, fold] = {
-                    "dataset": dataset.name, "corpus": dataset.corpus,
+                    "dataset": dataset.name, "corpus": dataset.corpus, **dataset.labels,
                     "config": config.name, "method": config.method, "classifier": config.classifier or "-",
                     "repeat": repeat, "fold": fold,
                     **_evaluate_fold(build_model(config, cfg), dataset, train, test, cfg["metrics"]),
